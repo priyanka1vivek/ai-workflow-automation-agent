@@ -185,6 +185,16 @@ export function createApp(config, overrides = {}) {
           return send(res, 201, body.autoProcess === false || (!effectiveConfig(user).openaiKey && !overrides.classify) ? r : await analyze(r.id, user));
         }
         const match = path.match(/^\/api\/requests\/([a-f0-9-]+)(?:\/(classify|approve|edit|reject))?$/);
+        if (match && req.method === 'DELETE' && !match[2]) {
+          if (machine) throw fail(403, 'Only a signed-in user can delete a request.');
+          if (locks.has(match[1])) throw fail(409, 'This request is currently processing. Try again when it finishes.');
+          const request = get(match[1], user);
+          if (!['queued', 'failed'].includes(request.status) || request.approvedAt || Object.keys(request.deliveries || {}).length) {
+            throw fail(409, 'Only queued or failed requests with no delivery can be deleted.');
+          }
+          store.deleteRequest(match[1]);
+          return send(res, 200, { ok: true });
+        }
         if (match && req.method === 'GET' && !match[2]) return send(res, 200, get(match[1], user));
         if (match && req.method === 'POST' && match[2] === 'classify') {
           if (user.role !== 'owner') throw fail(403, 'Only the owner can retry classification.');
