@@ -88,6 +88,18 @@ function displayStatus(r) {
   if (state.role === 'owner') return statusNames[r.status] || r.status;
   return { queued: 'Received', processing: 'Processing', review: 'Awaiting reviewer', delivering: 'Approved · delivering', completed: 'Approved', failed: 'Processing issue', partial: 'Delivery issue', rejected: 'Rejected' }[r.status] || r.status;
 }
+function canDeleteRequest(r) {
+  return ['queued', 'failed'].includes(r.status) && !r.approvedAt && !Object.keys(r.deliveries || {}).length;
+}
+let deleteRequestId = null;
+function openDeleteRequest(id) {
+  const request = state.requests.find(item => item.id === id);
+  if (!request || !canDeleteRequest(request)) return;
+  deleteRequestId = id;
+  $('#delete-request-title').textContent = request.title;
+  $('#delete-error').textContent = '';
+  $('#delete-dialog').showModal();
+}
 function render() {
   const r = state.requests, config = state.config;
   $('#metric-total').textContent = r.length;
@@ -252,6 +264,12 @@ function showDetail(id) {
       const entry = node('div'); entry.append(node('time', '', date(e.at)), node('strong', '', label), node('span', '', description)); history.append(entry);
     }
     root.append(history);
+    if (canDeleteRequest(r)) {
+      const actions = node('div', 'modal-actions');
+      const remove = node('button', 'secondary danger-outline', 'Delete request');
+      remove.type = 'button'; remove.onclick = () => openDeleteRequest(id);
+      actions.append(remove); root.append(actions);
+    }
     if (!$('#detail-dialog').open) $('#detail-dialog').showModal();
     return;
   }
@@ -288,6 +306,11 @@ function showDetail(id) {
       const reject = node('button', 'secondary', 'Reject request');
       reject.onclick = () => openReject(id);
       actions.prepend(reject);
+    }
+    if (canDeleteRequest(r)) {
+      const remove = node('button', 'secondary danger-outline', 'Delete request');
+      remove.onclick = () => openDeleteRequest(id);
+      actions.append(remove);
     }
     root.append(actions);
   }
@@ -361,6 +384,18 @@ $('#reject-form').addEventListener('submit', async event => {
   button.disabled = true; $('#reject-error').textContent = '';
   try { await api(`/api/requests/${reviewRequestId}/reject`, { method: 'POST', body: JSON.stringify({ reason: new FormData(form).get('reason') }) }); $('#reject-dialog').close(); await load(); showDetail(reviewRequestId); notify('Request rejected. No delivery was sent.'); }
   catch (error) { $('#reject-error').textContent = error.message; } finally { button.disabled = false; }
+});
+$('#delete-form').addEventListener('submit', async event => {
+  event.preventDefault(); const button = event.currentTarget.querySelector('button[type="submit"]');
+  if (!deleteRequestId) return;
+  button.disabled = true; button.textContent = 'Deleting…'; $('#delete-error').textContent = '';
+  try {
+    await api(`/api/requests/${deleteRequestId}`, { method: 'DELETE' });
+    $('#delete-dialog').close(); $('#detail-dialog').close();
+    deleteRequestId = null;
+    await load(); notify('Request deleted.');
+  } catch (error) { $('#delete-error').textContent = error.message; }
+  finally { button.disabled = false; button.textContent = 'Delete request'; }
 });
 document.querySelectorAll('[data-connection]').forEach(form => form.addEventListener('submit', async event => {
   event.preventDefault(); const button = form.querySelector('button'); button.disabled = true;
