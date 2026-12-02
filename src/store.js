@@ -92,6 +92,7 @@ export function openStore(directory) {
     byKey: (key, user) => { const row = db.prepare('SELECT payload FROM requests WHERE idempotency_key=? AND workspace_id=?').get(`${user.workspace_id}:${key}`, user.workspace_id); return row ? JSON.parse(row.payload) : null; },
     insert: (r, key, user) => db.prepare('INSERT INTO requests(id,idempotency_key,created_at,payload,user_id,workspace_id) VALUES(?,?,?,?,?,?)').run(r.id, key ? `${user.workspace_id}:${key}` : null, r.createdAt, JSON.stringify(r), user.id, user.workspace_id),
     save: r => db.prepare('UPDATE requests SET payload=? WHERE id=?').run(JSON.stringify(r), r.id),
+    deleteRequest: id => db.prepare('DELETE FROM requests WHERE id=?').run(id),
     close: () => db.close()
   };
 }
